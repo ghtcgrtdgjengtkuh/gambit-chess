@@ -4,6 +4,7 @@
 (function () {
   'use strict';
 
+  var RELAY_URL = (window.GAMBIT_RELAY_URL || '').trim();
   var E = window.ChessEngine;
   var START = E.START_FEN;
   var FILES = 'abcdefgh';
@@ -83,7 +84,7 @@
   var draft = { mode: 'ai', color: 'w', level: 2 };
   var drag = null;
   var toastTimer = null;
-  var lobby = { code: null, role: null, peer: null, conn: null, ready: false };
+  var lobby = { code: null, role: null, peer: null, conn: null, ready: false, linked: false };
 
   /* ---------------- звук ---------------- */
   var Sound = {
@@ -739,10 +740,9 @@
     if (el.lobbyCode) el.lobbyCode.textContent = lobby.code;
     if (el.lobbyRole) el.lobbyRole.textContent = lobby.role === 'host' ? 'Хост' : 'Гость';
     if (el.lobbyStatus) {
-      var linked = !!(lobby.conn && lobby.conn.open);
       el.lobbyStatus.textContent = lobby.role === 'host'
-        ? (linked ? 'Соперник в лобби' : 'Ожидание соперника…')
-        : (linked ? 'Подключено' : 'Подключение…');
+        ? (lobby.linked ? 'Соперник в лобби' : 'Ожидание соперника…')
+        : (lobby.linked ? 'Подключено' : 'Подключение…');
     }
   }
 
@@ -761,6 +761,7 @@
     lobby.code = null;
     lobby.role = null;
     lobby.ready = false;
+    lobby.linked = false;
     if (el.lobbyCard) el.lobbyCard.hidden = true;
   }
 
@@ -797,13 +798,16 @@
   function onLobbyMessage(e) {
     var msg = e.data || {};
     if (msg.type === 'hello') {
+      lobby.linked = true;
       lobby.ready = true;
       updateLobbyCard();
       broadcastState();
       toast('Соперник подключился к лобби');
     } else if (msg.type === 'state') {
+      lobby.linked = true;
       applyRemoteState(msg);
     } else if (msg.type === 'leave') {
+      lobby.linked = false;
       lobby.ready = false;
       setLobbyStatus('Соперник вышел');
       toast('Соперник покинул лобби');
@@ -823,22 +827,54 @@
     }
   }
 
+  function makeRelayConn(code, role) {
+    if (typeof WebSocket === 'undefined') return null;
+    var base = RELAY_URL;
+    var url = base + (base.indexOf('?') >= 0 ? '&' : '?') +
+      'room=' + encodeURIComponent(code) + '&role=' + encodeURIComponent(role);
+    var ws;
+    try { ws = new WebSocket(url); } catch (e) { return null; }
+    var handlers = { open: [], data: [], close: [], error: [] };
+    var conn = {
+      open: false,
+      send: function (obj) {
+        if (ws.readyState === 1) { try { ws.send(JSON.stringify(obj)); } catch (e) {} }
+      },
+      close: function () { try { ws.close(); } catch (e) {} },
+      on: function (ev, cb) { (handlers[ev] || (handlers[ev] = [])).push(cb); }
+    };
+    ws.addEventListener('open', function () {
+      conn.open = true;
+      handlers.open.forEach(function (f) { f(); });
+    });
+    ws.addEventListener('message', function (e) {
+      var data;
+      try { data = JSON.parse(e.data); } catch (err) { return; }
+      handlers.data.forEach(function (f) { f(data); });
+    });
+    ws.addEventListener('close', function () {
+      conn.open = false;
+      handlers.close.forEach(function (f) { f(); });
+    });
+    ws.addEventListener('error', function () {
+      handlers.error.forEach(function (f) { f(); });
+    });
+    return conn;
+  }
+
   function attachConn(conn) {
     lobby.conn = conn;
     conn.on('open', function () {
       lobby.ready = true;
       updateLobbyCard();
       if (lobby.role === 'guest') {
-        setLobbyStatus('Подключено');
         try { conn.send({ type: 'hello' }); } catch (e) {}
-      } else {
-        setLobbyStatus('Соперник в лобби');
-        toast('Соперник подключился к лобби');
       }
     });
     conn.on('data', function (msg) { onLobbyMessage({ data: msg }); });
     conn.on('close', function () {
       lobby.ready = false;
+      lobby.linked = false;
       setLobbyStatus('Соперник вышел');
     });
     conn.on('error', function () { setLobbyStatus('Ошибка соединения'); });
@@ -888,9 +924,16 @@
     lobby.code = code;
     lobby.role = role;
     lobby.ready = role === 'host';
+    lobby.linked = false;
     startGame({ mode: 'online', color: role === 'host' ? 'w' : 'b', level: 2 });
     updateLobbyCard();
-    if (role === 'guest') {
+    if (RELAY_URL) {
+      setLobbyStatus(role === 'host' ? 'Ожидание соперника…' : 'Подключение…');
+      var relay = makeRelayConn(code, role);
+      if (!relay) { toast('Не удалось подключиться к серверу лобби'); return; }
+      attachConn(relay);
+      if (role === 'host') toast('Лобби ' + code + ' создано. Поделитесь кодом');
+    } else if (role === 'guest') {
       setLobbyStatus('Подключение…');
       createGuestPeer(code);
     } else {
