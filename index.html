@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GAMBIT — шахматная арена</title>
+  <meta name="description" content="GAMBIT — элегантные шахматы в браузере: играйте против ИИ или с другом на одном экране." />
+  <meta name="theme-color" content="#0b0f0e" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="GAMBIT — шахматная арена" />
+  <meta property="og:description" content="Элегантные шахматы в браузере: играйте против ИИ или с другом на одном экране." />
+  <meta property="og:image" content="pieces/wN.svg" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" href="pieces/wN.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="aurora" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+    <span class="orb orb-3"></span>
+  </div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="./">
+      <span class="brand-mark"><img src="pieces/wN.svg" alt="" /></span>
+      <span class="brand-text">
+        <span class="brand-title">GAMBIT</span>
+        <span class="brand-sub">шахматная арена</span>
+      </span>
+    </a>
+    <div class="topbar-actions">
+      <button class="chip" id="btnSound" type="button" aria-pressed="true">
+        <span class="chip-dot"></span><span id="soundLabel">Звук вкл</span>
+      </button>
+      <button class="btn btn-gold btn-new" id="btnNewGame" type="button">
+        <span class="btn-plus">+</span> Новая партия
+      </button>
+    </div>
+  </header>
+
+  <main class="arena">
+    <section class="stage">
+      <div class="player-strip" id="stripTop"></div>
+      <div class="board-wrap">
+        <div class="evalbar" id="evalBar" title="Оценка позиции">
+          <div class="eval-fill" id="evalFill"></div>
+        </div>
+        <div class="board-frame">
+          <div class="board" id="board" role="application" aria-label="Шахматная доска">
+            <div class="squares" id="squares"></div>
+            <div class="pieces" id="pieces"></div>
+            <div class="board-overlay" id="resultOverlay" hidden>
+              <div class="result-card">
+                <span class="result-glyph" id="resultGlyph">♛</span>
+                <h3 id="resultTitle">Мат</h3>
+                <p id="resultSub">Белые победили</p>
+                <div class="result-actions">
+                  <button class="btn btn-gold" id="btnRematch" type="button">Реванш</button>
+                  <button class="btn" id="btnReview" type="button">Разбор</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="player-strip" id="stripBottom"></div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="card status-card">
+        <div class="status-top">
+          <span class="status-icon" id="statusIcon">♟</span>
+          <div class="status-lines">
+            <h2 id="statusTitle">Ход белых</h2>
+            <p id="statusSub">Ваш ход</p>
+          </div>
+          <span class="turn-badge" id="turnBadge">Ход</span>
+        </div>
+        <div class="status-meta">
+          <span id="metaMode">Против ИИ</span>
+          <span class="meta-sep"></span>
+          <span id="metaLevel">Клубный</span>
+        </div>
+      </div>
+
+      <div class="card moves-card">
+        <div class="card-head">
+          <span>Партия</span>
+          <span class="card-head-muted" id="moveCount">0 ходов</span>
+        </div>
+        <div class="move-list" id="moves">
+          <div class="move-empty">Сделайте первый ход</div>
+        </div>
+        <div class="nav-row">
+          <button class="nav-btn" id="btnStart" type="button" title="В начало (Home)">«</button>
+          <button class="nav-btn" id="btnPrev" type="button" title="Назад (←)">‹</button>
+          <button class="nav-btn" id="btnNext" type="button" title="Вперёд (→)">›</button>
+          <button class="nav-btn nav-live" id="btnLive" type="button" title="К текущей позиции (End)">В конец »</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn" id="btnUndo" type="button">↶ Отменить</button>
+        <button class="btn" id="btnFlip" type="button">⇅ Перевернуть</button>
+        <button class="btn" id="btnPgn" type="button">PGN</button>
+      </div>
+
+      <div class="card hint-card">
+        <span class="hint-key">←</span><span>история</span>
+        <span class="hint-key">F</span><span>переворот</span>
+        <span class="hint-key">U</span><span>отмена</span>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <span>GAMBIT · сделано с любовью к шахматам</span>
+    <span class="foot-dot"></span>
+    <span>Фигуры: Colin M.L. Burnett, CC BY-SA 3.0</span>
+  </footer>
+
+  <div class="modal" id="newGameModal" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="newGameTitle">
+      <div class="modal-eyebrow">Новая партия</div>
+      <h2 id="newGameTitle">Настройте сражение</h2>
+      <p class="modal-lead">Выберите противника, цвет фигур и уровень мастерства.</p>
+      <div class="field">
+        <span class="field-label">Режим</span>
+        <div class="seg" id="optMode">
+          <button type="button" data-value="ai" class="seg-btn active">Против ИИ</button>
+          <button type="button" data-value="local" class="seg-btn">Два игрока</button>
+        </div>
+      </div>
+      <div class="field" id="fieldColor">
+        <span class="field-label">Ваш цвет</span>
+        <div class="seg seg-3" id="optColor">
+          <button type="button" data-value="w" class="seg-btn">Белые</button>
+          <button type="button" data-value="random" class="seg-btn active">Случайно</button>
+          <button type="button" data-value="b" class="seg-btn">Чёрные</button>
+        </div>
+      </div>
+      <div class="field" id="fieldLevel">
+        <span class="field-label">Уровень ИИ</span>
+        <div class="seg seg-3" id="optLevel">
+          <button type="button" data-value="1" class="seg-btn">Новичок</button>
+          <button type="button" data-value="2" class="seg-btn active">Клубный</button>
+          <button type="button" data-value="3" class="seg-btn">Гроссмейстер</button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="btnCancelNew" type="button">Отмена</button>
+        <button class="btn btn-gold" id="btnStartGame" type="button">Начать партию</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="promoModal" aria-hidden="true">
+    <div class="modal-card promo-card" role="dialog" aria-modal="true">
+      <div class="modal-eyebrow">Превращение</div>
+      <h2>Выберите фигуру</h2>
+      <div class="promo-grid" id="promoGrid"></div>
+      <button class="btn btn-ghost" id="btnCancelPromo" type="button">Отмена</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
