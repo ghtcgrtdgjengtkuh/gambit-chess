@@ -5,6 +5,9 @@
   'use strict';
 
   var RELAY_URL = (window.GAMBIT_RELAY_URL || '').trim();
+  var MQTT_URLS = (window.GAMBIT_MQTT_URLS && window.GAMBIT_MQTT_URLS.length)
+    ? window.GAMBIT_MQTT_URLS.slice()
+    : ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
   var E = window.ChessEngine;
   var START = E.START_FEN;
   var FILES = 'abcdefgh';
@@ -85,6 +88,7 @@
   var drag = null;
   var toastTimer = null;
   var lobby = { code: null, role: null, peer: null, conn: null, ready: false, linked: false };
+  var lobbyHelloTimer = null;
 
   /* ---------------- звук ---------------- */
   var Sound = {
@@ -746,7 +750,30 @@
     }
   }
 
+  function stopHelloLoop() {
+    if (lobbyHelloTimer) {
+      clearInterval(lobbyHelloTimer);
+      lobbyHelloTimer = null;
+    }
+  }
+
+  function startHelloLoop() {
+    if (lobby.role !== 'guest') return;
+    stopHelloLoop();
+    var tries = 0;
+    function ping() {
+      if (lobby.role !== 'guest' || !lobby.conn || !lobby.conn.open) return;
+      if (lobby.linked) { stopHelloLoop(); return; }
+      if (tries > 20) { stopHelloLoop(); return; }
+      tries++;
+      try { lobby.conn.send({ type: 'hello' }); } catch (e) {}
+    }
+    ping();
+    lobbyHelloTimer = setInterval(ping, 1200);
+  }
+
   function leaveLobby(silent) {
+    stopHelloLoop();
     if (lobby.conn) {
       try {
         if (!silent) lobby.conn.send({ type: 'leave' });
@@ -798,13 +825,15 @@
   function onLobbyMessage(e) {
     var msg = e.data || {};
     if (msg.type === 'hello') {
+      var first = !lobby.linked;
       lobby.linked = true;
       lobby.ready = true;
       updateLobbyCard();
       broadcastState();
-      toast('Соперник подключился к лобби');
+      if (first) toast('Соперник подключился к лобби');
     } else if (msg.type === 'state') {
       lobby.linked = true;
+      stopHelloLoop();
       applyRemoteState(msg);
     } else if (msg.type === 'leave') {
       lobby.linked = false;
@@ -859,6 +888,90 @@
     ws.addEventListener('error', function () {
       handlers.error.forEach(function (f) { f(); });
     });
+    return conn;
+  }
+
+  function makeMqttConn(code, role) {
+    if (typeof mqtt === 'undefined' || !MQTT_URLS.length) return null;
+    var topic = 'gambit-chess/v1/' + code;
+    var myId = 'g' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    var handlers = { open: [], data: [], close: [], error: [] };
+    var client = null;
+    var connected = false;
+    var ended = false;
+    var urlIndex = 0;
+    var conn = {
+      open: false,
+      send: function (obj) {
+        if (!client || !connected) return;
+        obj._from = myId;
+        try { client.publish(topic, JSON.stringify(obj), { qos: 0 }); } catch (e) {}
+      },
+      close: function () {
+        ended = true;
+        try { if (client) client.end(true); } catch (e) {}
+      },
+      on: function (ev, cb) { (handlers[ev] || (handlers[ev] = [])).push(cb); }
+    };
+    function fire(ev, arg) {
+      (handlers[ev] || []).forEach(function (f) { try { f(arg); } catch (e) {} });
+    }
+    function nextUrl() {
+      if (ended || urlIndex >= MQTT_URLS.length) {
+        conn.open = false;
+        fire('error');
+        fire('close');
+        return;
+      }
+      var url = MQTT_URLS[urlIndex++];
+      var settled = false;
+      try {
+        client = mqtt.connect(url, {
+          clientId: myId + '_' + urlIndex,
+          clean: true,
+          reconnectPeriod: 0,
+          connectTimeout: 8000,
+          keepalive: 30
+        });
+      } catch (e) {
+        nextUrl();
+        return;
+      }
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        try { client.end(true); } catch (e) {}
+        nextUrl();
+      }, 9000);
+      client.on('connect', function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        client.subscribe(topic, { qos: 0 }, function (err) {
+          if (err) { try { client.end(true); } catch (e) {} nextUrl(); return; }
+          connected = true;
+          conn.open = true;
+          fire('open');
+        });
+      });
+      client.on('message', function (t, payload) {
+        if (t !== topic) return;
+        var msg;
+        try { msg = JSON.parse(payload.toString()); } catch (e) { return; }
+        if (msg._from === myId) return;
+        fire('data', msg);
+      });
+      client.on('error', function () {});
+      client.on('close', function () {
+        if (ended) return;
+        if (settled) {
+          connected = false;
+          conn.open = false;
+          fire('close');
+        }
+      });
+    }
+    nextUrl();
     return conn;
   }
 
@@ -932,10 +1045,19 @@
       var relay = makeRelayConn(code, role);
       if (!relay) { toast('Не удалось подключиться к серверу лобби'); return; }
       attachConn(relay);
+      if (role === 'guest') startHelloLoop();
+      if (role === 'host') toast('Лобби ' + code + ' создано. Поделитесь кодом');
+    } else if (typeof mqtt !== 'undefined') {
+      setLobbyStatus(role === 'host' ? 'Ожидание соперника…' : 'Подключение…');
+      var mconn = makeMqttConn(code, role);
+      if (!mconn) { toast('Не удалось подключиться к онлайн-сервису'); return; }
+      attachConn(mconn);
+      if (role === 'guest') startHelloLoop();
       if (role === 'host') toast('Лобби ' + code + ' создано. Поделитесь кодом');
     } else if (role === 'guest') {
       setLobbyStatus('Подключение…');
       createGuestPeer(code);
+      startHelloLoop();
     } else {
       setLobbyStatus('Создание лобби…');
       createHostPeer(code, 0);
