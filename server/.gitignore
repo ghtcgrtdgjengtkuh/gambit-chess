@@ -1,2 +1,4 @@
 node_modules/
 npm-debug.log*
+cloudflared.exe
+last-url.txt

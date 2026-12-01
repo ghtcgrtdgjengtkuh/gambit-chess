@@ -4,10 +4,29 @@
 (function () {
   'use strict';
 
-  var RELAY_URL = (window.GAMBIT_RELAY_URL || '').trim();
   var MQTT_URLS = (window.GAMBIT_MQTT_URLS && window.GAMBIT_MQTT_URLS.length)
     ? window.GAMBIT_MQTT_URLS.slice()
     : ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+
+  function resolveRelayUrl() {
+    var q = null;
+    try { q = new URLSearchParams(window.location.search).get('relay'); } catch (e) { q = null; }
+    if (q && /^wss?:\/\//.test(q)) return q;
+    var cfg = (window.GAMBIT_RELAY_URL || '').trim();
+    if (cfg) return cfg;
+    var h = (window.location.hostname || '').toLowerCase();
+    var selfHosted =
+      h === 'localhost' || h === '127.0.0.1' || h === '[::1]' ||
+      /\.trycloudflare\.com$/.test(h) || /\.loca\.lt$/.test(h) ||
+      /\.ngrok-free\.app$/.test(h) || /\.ngrok\.app$/.test(h) ||
+      /\.ngrok\.io$/.test(h) || /\.serveo\.net$/.test(h) ||
+      /\.onrender\.com$/.test(h);
+    if (selfHosted) {
+      return (window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/ws';
+    }
+    return '';
+  }
+
   var E = window.ChessEngine;
   var START = E.START_FEN;
   var FILES = 'abcdefgh';
@@ -856,9 +875,8 @@
     }
   }
 
-  function makeRelayConn(code, role) {
+  function makeRelayConn(code, role, base) {
     if (typeof WebSocket === 'undefined') return null;
-    var base = RELAY_URL;
     var url = base + (base.indexOf('?') >= 0 ? '&' : '?') +
       'room=' + encodeURIComponent(code) + '&role=' + encodeURIComponent(role);
     var ws;
@@ -1040,9 +1058,10 @@
     lobby.linked = false;
     startGame({ mode: 'online', color: role === 'host' ? 'w' : 'b', level: 2 });
     updateLobbyCard();
-    if (RELAY_URL) {
+    var relayUrl = resolveRelayUrl();
+    if (relayUrl) {
       setLobbyStatus(role === 'host' ? 'Ожидание соперника…' : 'Подключение…');
-      var relay = makeRelayConn(code, role);
+      var relay = makeRelayConn(code, role, relayUrl);
       if (!relay) { toast('Не удалось подключиться к серверу лобби'); return; }
       attachConn(relay);
       if (role === 'guest') startHelloLoop();
