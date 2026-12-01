@@ -88,6 +88,19 @@
         </div>
       </div>
 
+      <div class="card lobby-card" id="lobbyCard" hidden>
+        <div class="card-head">
+          <span>Лобби</span>
+          <span class="card-head-muted" id="lobbyRole">Хост</span>
+        </div>
+        <div class="lobby-code-row">
+          <span class="lobby-code" id="lobbyCode">------</span>
+          <button class="btn" id="btnCopyLobby" type="button">Копировать</button>
+        </div>
+        <div class="lobby-status" id="lobbyStatus">Ожидание соперника…</div>
+        <button class="btn" id="btnLeaveLobby" type="button">Покинуть лобби</button>
+      </div>
+
       <div class="card moves-card">
         <div class="card-head">
           <span>Партия</span>
@@ -131,9 +144,10 @@
       <p class="modal-lead">Выберите противника, цвет фигур и уровень мастерства.</p>
       <div class="field">
         <span class="field-label">Режим</span>
-        <div class="seg" id="optMode">
+        <div class="seg seg-3" id="optMode">
           <button type="button" data-value="ai" class="seg-btn active">Против ИИ</button>
           <button type="button" data-value="local" class="seg-btn">Два игрока</button>
+          <button type="button" data-value="lobby" class="seg-btn">Лобби</button>
         </div>
       </div>
       <div class="field" id="fieldColor">
@@ -151,6 +165,16 @@
           <button type="button" data-value="2" class="seg-btn active">Клубный</button>
           <button type="button" data-value="3" class="seg-btn">Гроссмейстер</button>
         </div>
+      </div>
+      <div class="field" id="fieldLobby" style="display:none">
+        <span class="field-label">Лобби по коду</span>
+        <button class="btn btn-gold lobby-create" id="btnCreateLobby" type="button">Создать лобби</button>
+        <div class="lobby-or">или войдите по коду</div>
+        <div class="lobby-join">
+          <input class="lobby-input" id="lobbyInput" type="text" maxlength="8" placeholder="КОД" autocomplete="off" spellcheck="false" />
+          <button class="btn" id="btnJoinLobby" type="button">Войти</button>
+        </div>
+        <p class="lobby-note">Лобби работает в этом браузере: откройте код во второй вкладке.</p>
       </div>
       <div class="modal-actions">
         <button class="btn" id="btnCancelNew" type="button">Отмена</button>

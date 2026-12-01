@@ -1,5 +1,5 @@
-﻿/* ============================================================
-   GAMBIT вЂ” РёРЅС‚РµСЂС„РµР№СЃ Рё РёРіСЂРѕРІР°СЏ Р»РѕРіРёРєР°
+/* ============================================================
+   GAMBIT — интерфейс и игровая логика
    ============================================================ */
 (function () {
   'use strict';
@@ -7,7 +7,7 @@
   var E = window.ChessEngine;
   var START = E.START_FEN;
   var FILES = 'abcdefgh';
-  var LEVELS = { 1: 'РќРѕРІРёС‡РѕРє', 2: 'РљР»СѓР±РЅС‹Р№', 3: 'Р“СЂРѕСЃСЃРјРµР№СЃС‚РµСЂ' };
+  var LEVELS = { 1: 'Новичок', 2: 'Клубный', 3: 'Гроссмейстер' };
   var POINTS = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
   var INITIAL = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
 
@@ -34,7 +34,10 @@
     btnUndo: $('#btnUndo'), btnFlip: $('#btnFlip'), btnPgn: $('#btnPgn'), btnNewGame: $('#btnNewGame'),
     btnSound: $('#btnSound'), soundLabel: $('#soundLabel'),
     modalNew: $('#newGameModal'), optMode: $('#optMode'), optColor: $('#optColor'), optLevel: $('#optLevel'),
-    fieldColor: $('#fieldColor'), fieldLevel: $('#fieldLevel'),
+    fieldColor: $('#fieldColor'), fieldLevel: $('#fieldLevel'), fieldLobby: $('#fieldLobby'),
+    btnCreateLobby: $('#btnCreateLobby'), btnJoinLobby: $('#btnJoinLobby'), lobbyInput: $('#lobbyInput'),
+    lobbyCard: $('#lobbyCard'), lobbyCode: $('#lobbyCode'), lobbyRole: $('#lobbyRole'),
+    lobbyStatus: $('#lobbyStatus'), btnCopyLobby: $('#btnCopyLobby'), btnLeaveLobby: $('#btnLeaveLobby'),
     btnStartGame: $('#btnStartGame'), btnCancelNew: $('#btnCancelNew'),
     modalPromo: $('#promoModal'), promoGrid: $('#promoGrid'), btnCancelPromo: $('#btnCancelPromo'),
     overlay: $('#resultOverlay'), resultGlyph: $('#resultGlyph'),
@@ -43,7 +46,7 @@
     toast: $('#toast')
   };
 
-  /* ---------------- РЅР°СЃС‚СЂРѕР№РєРё ---------------- */
+  /* ---------------- настройки ---------------- */
   function loadPrefs() {
     var p = {};
     try { p = JSON.parse(localStorage.getItem('gambit.prefs') || '{}') || {}; } catch (e) { p = {}; }
@@ -80,8 +83,9 @@
   var draft = { mode: 'ai', color: 'w', level: 2 };
   var drag = null;
   var toastTimer = null;
+  var lobby = { code: null, role: null, channel: null, ready: false };
 
-  /* ---------------- Р·РІСѓРє ---------------- */
+  /* ---------------- звук ---------------- */
   var Sound = {
     ac: null,
     unlocked: false,
@@ -157,7 +161,7 @@
   }
 
 
-  /* ---------------- СЃРѕСЃС‚РѕСЏРЅРёРµ РѕС‚РѕР±СЂР°Р¶РµРЅРёСЏ ---------------- */
+  /* ---------------- состояние отображения ---------------- */
   function isLive() { return game.view === game.snapshots.length - 1; }
   function viewState() {
     if (isLive()) return game.state;
@@ -165,7 +169,7 @@
   }
   function disp(idx) { return game.flipped ? 63 - idx : idx; }
 
-  /* ---------------- РґРѕСЃРєР° ---------------- */
+  /* ---------------- доска ---------------- */
   function renderSquares() {
     var html = '';
     for (var p = 0; p < 64; p++) {
@@ -257,7 +261,7 @@
     }
   }
 
-  /* ---------------- РёРіСЂРѕРєРё ---------------- */
+  /* ---------------- игроки ---------------- */
   function missingOf(st, color) {
     var counts = { P: 0, N: 0, B: 0, R: 0, Q: 0 };
     for (var i = 0; i < 64; i++) {
@@ -282,14 +286,18 @@
   function playerMeta(color) {
     if (game.mode === 'local') {
       return {
-        name: color === 'w' ? 'Р‘РµР»С‹Рµ' : 'Р§С‘СЂРЅС‹Рµ',
-        sub: 'Р›РѕРєР°Р»СЊРЅС‹Р№ РјР°С‚С‡',
-        initials: color === 'w' ? 'Р‘' : 'Р§',
+        name: color === 'w' ? 'Белые' : 'Чёрные',
+        sub: 'Локальный матч',
+        initials: color === 'w' ? 'Б' : 'Ч',
         bot: false
       };
     }
-    if (color === game.playerColor) return { name: 'Р’С‹', sub: 'РРіСЂРѕРє', initials: 'РЇ', bot: false };
-    return { name: 'GAMBIT AI', sub: 'РР В· ' + LEVELS[game.level], initials: 'AI', bot: true };
+    if (game.mode === 'online') {
+      var mine = color === game.playerColor;
+      return { name: mine ? 'Вы' : 'Соперник', sub: 'Онлайн · лобби', initials: mine ? 'Я' : '?', bot: false };
+    }
+    if (color === game.playerColor) return { name: 'Вы', sub: 'Игрок', initials: 'Я', bot: false };
+    return { name: 'GAMBIT AI', sub: 'ИИ · ' + LEVELS[game.level], initials: 'AI', bot: true };
   }
   function fillStrip(node, color, st) {
     var meta = playerMeta(color);
@@ -314,7 +322,7 @@
     fillStrip(el.stripBottom, game.flipped ? 'b' : 'w', st);
   }
 
-  /* ---------------- РѕС†РµРЅРєР° ---------------- */
+  /* ---------------- оценка ---------------- */
   function renderEval() {
     var st = viewState();
     var cp;
@@ -330,65 +338,67 @@
     el.evalBar.classList.toggle('flipped', !!game.flipped);
   }
 
-  /* ---------------- СЃС‚Р°С‚СѓСЃ ---------------- */
+  /* ---------------- статус ---------------- */
   function renderStatus() {
     var st = viewState();
     var title, sub, icon, badge, quiet = false;
     if (!isLive()) {
-      title = 'РСЃС‚РѕСЂРёСЏ РїР°СЂС‚РёРё';
-      sub = 'Р’РµСЂРЅРёС‚РµСЃСЊ Рє С‚РµРєСѓС‰РµР№ РїРѕР·РёС†РёРё, С‡С‚РѕР±С‹ РёРіСЂР°С‚СЊ';
-      icon = 'в™њ';
-      badge = 'РџСЂРѕСЃРјРѕС‚СЂ';
+      title = 'История партии';
+      sub = 'Вернитесь к текущей позиции, чтобы играть';
+      icon = '♜';
+      badge = 'Просмотр';
       quiet = true;
     } else if (game.result) {
       var r = game.result;
-      badge = 'РС‚РѕРі';
+      badge = 'Итог';
       if (r.type === 'checkmate') {
-        title = 'РњР°С‚';
-        icon = 'в™›';
-        sub = (r.winner === 'w' ? 'Р‘РµР»С‹Рµ' : 'Р§С‘СЂРЅС‹Рµ') + ' РїРѕР±РµР¶РґР°СЋС‚';
-        if (game.mode === 'ai') sub += r.winner === game.playerColor ? ' В· СЌС‚Рѕ РІС‹!' : ' В· РР СЃРёР»СЊРЅРµРµ СЃРµРіРѕРґРЅСЏ';
+        title = 'Мат';
+        icon = '♛';
+        sub = (r.winner === 'w' ? 'Белые' : 'Чёрные') + ' побеждают';
+        if (game.mode === 'ai') sub += r.winner === game.playerColor ? ' · это вы!' : ' · ИИ сильнее сегодня';
       } else {
-        title = 'РќРёС‡СЊСЏ';
-        icon = 'ВЅ';
+        title = 'Ничья';
+        icon = '½';
         sub = r.reason;
       }
     } else if (game.thinking) {
-      title = 'GAMBIT РґСѓРјР°РµС‚';
-      icon = 'в™ћ';
-      sub = 'РЈСЂРѕРІРµРЅСЊ: ' + LEVELS[game.level] + '<span class="dots"><i></i><i></i><i></i></span>';
-      badge = 'РР';
+      title = 'GAMBIT думает';
+      icon = '♞';
+      sub = 'Уровень: ' + LEVELS[game.level] + '<span class="dots"><i></i><i></i><i></i></span>';
+      badge = 'ИИ';
     } else {
       var white = st.turn === 'w';
-      title = white ? 'РҐРѕРґ Р±РµР»С‹С…' : 'РҐРѕРґ С‡С‘СЂРЅС‹С…';
-      icon = white ? 'в™”' : 'в™љ';
-      badge = white ? 'Р‘РµР»С‹Рµ' : 'Р§С‘СЂРЅС‹Рµ';
+      title = white ? 'Ход белых' : 'Ход чёрных';
+      icon = white ? '♔' : '♚';
+      badge = white ? 'Белые' : 'Чёрные';
       if (game.mode === 'ai') {
-        sub = st.turn === game.playerColor ? 'Р’Р°С€ С…РѕРґ вЂ” Р·Р° РґРѕСЃРєРѕР№ РІС‹' : 'РЎРѕРїРµСЂРЅРёРє РіРѕС‚РѕРІРёС‚СЃСЏ';
+        sub = st.turn === game.playerColor ? 'Ваш ход — за доской вы' : 'Соперник готовится';
+      } else if (game.mode === 'online') {
+        sub = st.turn === game.playerColor ? 'Ваш ход' : 'Ход соперника';
       } else {
-        sub = white ? 'РҐРѕРґ РїРµСЂРІРѕРіРѕ РёРіСЂРѕРєР°' : 'РҐРѕРґ РІС‚РѕСЂРѕРіРѕ РёРіСЂРѕРєР°';
+        sub = white ? 'Ход первого игрока' : 'Ход второго игрока';
       }
-      if (E.inCheck(st, st.turn)) sub = 'РЁР°С…! РќСѓР¶РЅРѕ Р·Р°С‰РёС‚РёС‚СЊ РєРѕСЂРѕР»СЏ';
+      if (E.inCheck(st, st.turn)) sub = 'Шах! Нужно защитить короля';
     }
     el.statusTitle.textContent = title;
     el.statusSub.innerHTML = sub;
     el.statusIcon.textContent = icon;
     el.turnBadge.textContent = badge;
     el.turnBadge.classList.toggle('quiet', quiet);
-    el.metaMode.textContent = game.mode === 'ai' ? 'РџСЂРѕС‚РёРІ РР' : 'Р”РІР° РёРіСЂРѕРєР°';
-    el.metaLevel.textContent = game.mode === 'ai' ? LEVELS[game.level] : 'РћРґРёРЅ СЌРєСЂР°РЅ';
+    el.metaMode.textContent = game.mode === 'ai' ? 'Против ИИ' : (game.mode === 'online' ? 'Онлайн' : 'Два игрока');
+    el.metaLevel.textContent = game.mode === 'ai' ? LEVELS[game.level] : (game.mode === 'online' ? ('Лобби ' + (lobby.code || '')) : 'Один экран');
   }
 
-  /* ---------------- С…РѕРґС‹ ---------------- */
+  /* ---------------- ходы ---------------- */
   function mvBtn(mv, ply) {
     var cls = 'mv' + (game.view === ply ? ' current' : '');
     return '<button class="' + cls + '" data-ply="' + ply + '" type="button">' + mv.san + '</button>';
   }
   function renderMoves() {
     var n = game.moves.length;
-    el.moveCount.textContent = plural(n, ['С…РѕРґ', 'С…РѕРґР°', 'С…РѕРґРѕРІ']);
+    el.moveCount.textContent = plural(n, ['ход', 'хода', 'ходов']);
     if (!n) {
-      el.moves.innerHTML = '<div class="move-empty"><span>в™џ</span>РЎРґРµР»Р°Р№С‚Рµ РїРµСЂРІС‹Р№ С…РѕРґ</div>';
+      el.moves.innerHTML = '<div class="move-empty"><span>♟</span>Сделайте первый ход</div>';
       return;
     }
     var html = '';
@@ -412,14 +422,14 @@
     if (!show) return;
     var r = game.result;
     if (r.type === 'checkmate') {
-      el.resultGlyph.textContent = 'в™›';
-      el.resultTitle.textContent = 'РњР°С‚';
-      el.resultSub.textContent = (r.winner === 'w' ? 'Р‘РµР»С‹Рµ' : 'Р§С‘СЂРЅС‹Рµ') + ' РїРѕР±РµР¶РґР°СЋС‚' +
-        (game.mode === 'ai' ? (r.winner === game.playerColor ? ' В· СЌС‚Рѕ РІС‹!' : ' В· РР СЃРёР»СЊРЅРµРµ СЃРµРіРѕРґРЅСЏ') : '');
+      el.resultGlyph.textContent = '♛';
+      el.resultTitle.textContent = 'Мат';
+      el.resultSub.textContent = (r.winner === 'w' ? 'Белые' : 'Чёрные') + ' побеждают' +
+        (game.mode === 'ai' ? (r.winner === game.playerColor ? ' · это вы!' : ' · ИИ сильнее сегодня') : '');
     } else {
-      el.resultGlyph.textContent = 'ВЅ';
-      el.resultTitle.textContent = 'РќРёС‡СЊСЏ';
-      el.resultSub.textContent = r.reason || 'РџР°СЂС‚РёСЏ Р·Р°РІРµСЂС€РµРЅР°';
+      el.resultGlyph.textContent = '½';
+      el.resultTitle.textContent = 'Ничья';
+      el.resultSub.textContent = r.reason || 'Партия завершена';
     }
   }
 
@@ -431,7 +441,7 @@
     el.btnNext.disabled = game.view >= n;
     el.btnLive.disabled = game.view >= n;
     el.btnSound.setAttribute('aria-pressed', String(!!game.sound));
-    el.soundLabel.textContent = game.sound ? 'Р—РІСѓРє РІРєР»' : 'Р—РІСѓРє РІС‹РєР»';
+    el.soundLabel.textContent = game.sound ? 'Звук вкл' : 'Звук выкл';
   }
 
   function render(opts) {
@@ -448,8 +458,9 @@
   }
 
 
-  /* ---------------- РЅРѕРІР°СЏ РїР°СЂС‚РёСЏ ---------------- */
+  /* ---------------- новая партия ---------------- */
   function startGame(cfg) {
+    if (cfg.mode !== 'online' && lobby.code) leaveLobby();
     var color = cfg.mode === 'local' ? 'w' : (cfg.color === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : cfg.color);
     game.mode = cfg.mode;
     game.level = cfg.level || 2;
@@ -465,7 +476,7 @@
     game.overlayDismissed = false;
     game.pendingPromo = null;
     game.token++;
-    game.flipped = cfg.mode === 'ai' ? color === 'b' : false;
+    game.flipped = cfg.mode === 'local' ? false : color === 'b';
     prefs.mode = cfg.mode;
     prefs.color = cfg.mode === 'local' ? 'w' : cfg.color;
     prefs.level = game.level;
@@ -476,9 +487,10 @@
     if (game.mode === 'ai' && game.state.turn !== game.playerColor) {
       setTimeout(maybeAiMove, 450);
     }
+    if (game.mode === 'online' && lobby.ready) broadcastState();
   }
 
-  /* ---------------- СЂРµР·СѓР»СЊС‚Р°С‚ ---------------- */
+  /* ---------------- результат ---------------- */
   function positionTurn(fen) { return E.parseFen(fen).turn; }
 
   function threefold() {
@@ -495,19 +507,19 @@
     var res = null;
     if (!E.legalMoves(st).length) {
       if (E.inCheck(st, st.turn)) res = { type: 'checkmate', winner: other(st.turn) };
-      else res = { type: 'draw', reason: 'РџР°С‚ вЂ” РЅРёС‡СЊСЏ' };
+      else res = { type: 'draw', reason: 'Пат — ничья' };
     } else if (st.halfmove >= 100) {
-      res = { type: 'draw', reason: 'РќРёС‡СЊСЏ РїРѕ РїСЂР°РІРёР»Сѓ 50 С…РѕРґРѕРІ' };
+      res = { type: 'draw', reason: 'Ничья по правилу 50 ходов' };
     } else if (E.insufficientMaterial(st)) {
-      res = { type: 'draw', reason: 'РќРµРґРѕСЃС‚Р°С‚РѕС‡РЅРѕ РјР°С‚РµСЂРёР°Р»Р°' };
+      res = { type: 'draw', reason: 'Недостаточно материала' };
     } else if (threefold()) {
-      res = { type: 'draw', reason: 'РўСЂРѕРµРєСЂР°С‚РЅРѕРµ РїРѕРІС‚РѕСЂРµРЅРёРµ РїРѕР·РёС†РёРё' };
+      res = { type: 'draw', reason: 'Троекратное повторение позиции' };
     }
     game.result = res;
     return res;
   }
 
-  /* ---------------- С…РѕРґ ---------------- */
+  /* ---------------- ход ---------------- */
   function commitMove(move) {
     var st = game.state;
     var wasLive = isLive();
@@ -537,13 +549,16 @@
     else if (captured) Sound.play('capture');
     else Sound.play('move');
 
+    if (game.mode === 'online') broadcastState();
     if (!result) setTimeout(maybeAiMove, 280);
   }
 
-  /* ---------------- РІС‹Р±РѕСЂ Рё С…РѕРґС‹ РёРіСЂРѕРєР° ---------------- */
+  /* ---------------- выбор и ходы игрока ---------------- */
   function canPlay() {
     if (!isLive() || game.result || game.thinking || game.pendingPromo) return false;
-    if (game.mode === 'ai' && game.state.turn !== game.playerColor) return false;
+    if (game.mode === 'ai' || game.mode === 'online') {
+      if (game.state.turn !== game.playerColor) return false;
+    }
     return true;
   }
 
@@ -591,7 +606,7 @@
   function openPromotion(from, to) {
     game.pendingPromo = { from: from, to: to };
     var color = game.state.turn;
-    var names = { q: 'Р¤РµСЂР·СЊ', r: 'Р›Р°РґСЊСЏ', b: 'РЎР»РѕРЅ', n: 'РљРѕРЅСЊ' };
+    var names = { q: 'Ферзь', r: 'Ладья', b: 'Слон', n: 'Конь' };
     var html = '';
     ['q', 'r', 'b', 'n'].forEach(function (p) {
       var code = (color === 'w' ? 'w' : 'b') + p.toUpperCase();
@@ -603,7 +618,7 @@
     render();
   }
 
-  /* ---------------- РЅР°РІРёРіР°С†РёСЏ РїРѕ РїР°СЂС‚РёРё ---------------- */
+  /* ---------------- навигация по партии ---------------- */
   function setView(idx) {
     idx = Math.max(0, Math.min(game.snapshots.length - 1, idx));
     if (idx === game.view) return;
@@ -614,7 +629,7 @@
     if (isLive()) setTimeout(maybeAiMove, 80);
   }
 
-  /* ---------------- РѕС‚РјРµРЅР° ---------------- */
+  /* ---------------- отмена ---------------- */
   function undo() {
     if (!game.moves.length) return;
     game.token++;
@@ -652,11 +667,11 @@
     var date = d.getFullYear() + '.' + two(d.getMonth() + 1) + '.' + two(d.getDate());
     var white, black;
     if (game.mode === 'ai') {
-      white = game.playerColor === 'w' ? 'РРіСЂРѕРє' : 'GAMBIT AI';
-      black = game.playerColor === 'b' ? 'РРіСЂРѕРє' : 'GAMBIT AI';
+      white = game.playerColor === 'w' ? 'Игрок' : 'GAMBIT AI';
+      black = game.playerColor === 'b' ? 'Игрок' : 'GAMBIT AI';
     } else {
-      white = 'Р‘РµР»С‹Рµ';
-      black = 'Р§С‘СЂРЅС‹Рµ';
+      white = 'Белые';
+      black = 'Чёрные';
     }
     var result = '*';
     if (game.result) {
@@ -689,14 +704,14 @@
     var ok = false;
     try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
     ta.remove();
-    toast(ok ? 'PGN СЃРєРѕРїРёСЂРѕРІР°РЅ РІ Р±СѓС„РµСЂ РѕР±РјРµРЅР°' : 'РќРµ СѓРґР°Р»РѕСЃСЊ СЃРєРѕРїРёСЂРѕРІР°С‚СЊ PGN');
+    toast(ok ? 'PGN скопирован в буфер обмена' : 'Не удалось скопировать PGN');
   }
 
   function copyPgn() {
     var text = buildPgn();
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
-        toast('PGN СЃРєРѕРїРёСЂРѕРІР°РЅ РІ Р±СѓС„РµСЂ РѕР±РјРµРЅР°');
+        toast('PGN скопирован в буфер обмена');
       }, function () { fallbackCopy(text); });
     } else {
       fallbackCopy(text);
@@ -704,7 +719,138 @@
   }
 
 
-  /* ---------------- РјРѕРґР°Р»РєРё ---------------- */
+  /* ---------------- лобби ---------------- */
+  var LOBBY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  function genLobbyCode() {
+    var code = '';
+    for (var i = 0; i < 6; i++) code += LOBBY_ALPHABET.charAt(Math.floor(Math.random() * LOBBY_ALPHABET.length));
+    return code;
+  }
+
+  function setLobbyStatus(text) {
+    if (el.lobbyStatus) el.lobbyStatus.textContent = text;
+  }
+
+  function updateLobbyCard() {
+    var active = game.mode === 'online' && !!lobby.code;
+    if (el.lobbyCard) el.lobbyCard.hidden = !active;
+    if (!active) return;
+    if (el.lobbyCode) el.lobbyCode.textContent = lobby.code;
+    if (el.lobbyRole) el.lobbyRole.textContent = lobby.role === 'host' ? 'Хост' : 'Гость';
+    if (el.lobbyStatus) {
+      el.lobbyStatus.textContent = lobby.role === 'host'
+        ? (lobby.ready ? 'Соперник в лобби' : 'Ожидание соперника…')
+        : (lobby.ready ? 'Подключено' : 'Подключение…');
+    }
+  }
+
+  function leaveLobby(silent) {
+    if (lobby.channel) {
+      try {
+        if (!silent) lobby.channel.postMessage({ type: 'leave' });
+        lobby.channel.close();
+      } catch (e) {}
+    }
+    lobby.channel = null;
+    lobby.code = null;
+    lobby.role = null;
+    lobby.ready = false;
+    if (el.lobbyCard) el.lobbyCard.hidden = true;
+  }
+
+  function broadcastState() {
+    if (game.mode !== 'online' || !lobby.channel || !lobby.ready) return;
+    try {
+      lobby.channel.postMessage({
+        type: 'state',
+        snapshots: game.snapshots.slice(),
+        moves: game.moves.slice()
+      });
+    } catch (e) {}
+  }
+
+  function applyRemoteState(msg) {
+    if (!msg || !msg.snapshots || !msg.snapshots.length) return;
+    game.snapshots = msg.snapshots.slice();
+    game.moves = (msg.moves || []).slice();
+    game.state = E.parseFen(game.snapshots[game.snapshots.length - 1]);
+    game.view = game.snapshots.length - 1;
+    game.selected = null;
+    game.targets = [];
+    game.thinking = false;
+    game.pendingPromo = null;
+    game.overlayDismissed = false;
+    lobby.ready = true;
+    detectResult();
+    render();
+    if (game.result) Sound.play('end');
+    updateLobbyCard();
+  }
+
+  function onLobbyMessage(e) {
+    var msg = e.data || {};
+    if (msg.type === 'hello') {
+      lobby.ready = true;
+      updateLobbyCard();
+      broadcastState();
+      toast('Соперник подключился к лобби');
+    } else if (msg.type === 'state') {
+      applyRemoteState(msg);
+    } else if (msg.type === 'leave') {
+      lobby.ready = false;
+      setLobbyStatus('Соперник вышел');
+      toast('Соперник покинул лобби');
+    }
+  }
+
+  function joinLobby(code, role) {
+    leaveLobby(true);
+    lobby.code = code;
+    lobby.role = role;
+    lobby.ready = role === 'host';
+    try {
+      lobby.channel = new BroadcastChannel('gambit-lobby-' + code);
+      lobby.channel.onmessage = onLobbyMessage;
+    } catch (e) {
+      lobby.channel = null;
+    }
+    startGame({ mode: 'online', color: role === 'host' ? 'w' : 'b', level: 2 });
+    updateLobbyCard();
+    if (!lobby.channel) {
+      toast('Браузер не поддерживает лобби');
+      return;
+    }
+    if (role === 'guest') {
+      setLobbyStatus('Подключение…');
+      lobby.channel.postMessage({ type: 'hello' });
+    } else {
+      setLobbyStatus('Ожидание соперника…');
+      toast('Лобби ' + code + ' создано. Поделитесь кодом');
+    }
+  }
+
+  function createLobby() {
+    joinLobby(genLobbyCode(), 'host');
+  }
+
+  function joinLobbyFromInput() {
+    var v = (el.lobbyInput.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (v.length < 4) { toast('Введите код лобби'); return; }
+    joinLobby(v, 'guest');
+  }
+
+  function copyLobbyCode() {
+    if (!lobby.code) return;
+    var text = lobby.code;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast('Код лобби скопирован'); }, function () { toast('Код: ' + text); });
+    } else {
+      toast('Код: ' + text);
+    }
+  }
+
+  /* ---------------- модалки ---------------- */
   function openModal(m) {
     m.classList.add('open');
     m.setAttribute('aria-hidden', 'false');
@@ -732,11 +878,15 @@
   }
   function updateDraftFields() {
     var local = draft.mode === 'local';
-    el.fieldColor.style.display = local ? 'none' : '';
-    el.fieldLevel.style.display = local ? 'none' : '';
+    var lobbyMode = draft.mode === 'lobby';
+    el.fieldColor.style.display = (local || lobbyMode) ? 'none' : '';
+    el.fieldLevel.style.display = (local || lobbyMode) ? 'none' : '';
+    if (el.fieldLobby) el.fieldLobby.style.display = lobbyMode ? '' : 'none';
+    if (el.btnStartGame) el.btnStartGame.style.display = lobbyMode ? 'none' : '';
   }
   function openNewGame() {
-    draft = { mode: prefs.mode, color: prefs.color, level: prefs.level };
+    var baseMode = prefs.mode === 'online' ? 'ai' : prefs.mode;
+    draft = { mode: baseMode, color: prefs.color, level: prefs.level };
     syncSeg(el.optMode, draft.mode);
     syncSeg(el.optColor, draft.color);
     syncSeg(el.optLevel, String(draft.level));
@@ -744,7 +894,7 @@
     openModal(el.modalNew);
   }
 
-  /* ---------------- РР ---------------- */
+  /* ---------------- ИИ ---------------- */
   var aiWorker = null;
 
   function initWorker() {
@@ -801,7 +951,7 @@
     requestAi();
   }
 
-  /* ---------------- СѓРєР°Р·Р°С‚РµР»СЊ ---------------- */
+  /* ---------------- указатель ---------------- */
   function squareFromPoint(x, y) {
     var r = el.board.getBoundingClientRect();
     var cx = x - r.left, cy = y - r.top;
@@ -876,7 +1026,7 @@
     if (d.moved && idx !== null && idx !== d.idx) clearSelection();
   }
 
-  /* ---------------- РєР»Р°РІРёС€Рё ---------------- */
+  /* ---------------- клавиши ---------------- */
   function onKeyDown(e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     var tag = (e.target && e.target.tagName) || '';
@@ -886,8 +1036,8 @@
     else if (k === 'ArrowRight') { e.preventDefault(); setView(game.view + 1); }
     else if (k === 'Home') { e.preventDefault(); setView(0); }
     else if (k === 'End') { e.preventDefault(); setView(game.snapshots.length - 1); }
-    else if (k === 'f' || k === 'F' || k === 'Р°' || k === 'Рђ') flipBoard();
-    else if (k === 'u' || k === 'U' || k === 'Рі' || k === 'Р“') undo();
+    else if (k === 'f' || k === 'F' || k === 'а' || k === 'А') flipBoard();
+    else if (k === 'u' || k === 'U' || k === 'г' || k === 'Г') undo();
     else if (k === 'Escape') { closeModals(); render(); }
   }
 
@@ -900,12 +1050,23 @@
     updateButtons();
   }
 
-  /* ---------------- СЃРѕР±С‹С‚РёСЏ ---------------- */
+  /* ---------------- события ---------------- */
   function bindEvents() {
     el.btnNewGame.addEventListener('click', openNewGame);
     el.btnCancelNew.addEventListener('click', closeModals);
     el.btnStartGame.addEventListener('click', function () {
+      if (draft.mode === 'lobby') return;
       startGame({ mode: draft.mode, color: draft.color, level: draft.level });
+    });
+    if (el.btnCreateLobby) el.btnCreateLobby.addEventListener('click', createLobby);
+    if (el.btnJoinLobby) el.btnJoinLobby.addEventListener('click', joinLobbyFromInput);
+    if (el.lobbyInput) el.lobbyInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); joinLobbyFromInput(); }
+    });
+    if (el.btnCopyLobby) el.btnCopyLobby.addEventListener('click', copyLobbyCode);
+    if (el.btnLeaveLobby) el.btnLeaveLobby.addEventListener('click', function () {
+      leaveLobby();
+      startGame({ mode: 'ai', color: 'w', level: prefs.level });
     });
     el.btnSound.addEventListener('click', toggleSound);
     el.btnUndo.addEventListener('click', undo);
@@ -964,15 +1125,20 @@
     document.addEventListener('pointerdown', function () { Sound.unlock(); }, true);
   }
 
-  /* ---------------- СЃС‚Р°СЂС‚ ---------------- */
+  /* ---------------- старт ---------------- */
   function boot() {
     initWorker();
     bindEvents();
     updateButtons();
-    startGame({ mode: prefs.mode, color: prefs.color, level: prefs.level });
+    var joinMatch = /[?&]lobby=([A-Za-z0-9]+)/.exec(window.location.search);
+    if (joinMatch) {
+      joinLobby(joinMatch[1].toUpperCase(), 'guest');
+    } else {
+      startGame({ mode: prefs.mode, color: prefs.color, level: prefs.level });
+    }
     if (!prefs.seenIntro) {
       setTimeout(function () {
-        toast('РџРµСЂРµС‚Р°С‰РёС‚Рµ С„РёРіСѓСЂСѓ РёР»Рё РЅР°Р¶РјРёС‚Рµ РЅР° РґРІРµ РєР»РµС‚РєРё');
+        toast('Перетащите фигуру или нажмите на две клетки');
         prefs.seenIntro = true;
         savePrefs();
       }, 1500);

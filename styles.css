@@ -1,4 +1,4 @@
-﻿/* ============ GAMBIT вЂ” СЃС‚РёР»Рё ============ */
+/* ============ GAMBIT — стили ============ */
 *, *::before, *::after { box-sizing: border-box; }
 
 :root {
@@ -42,7 +42,7 @@ body {
 
 ::selection { background: rgba(229, 196, 140, .3); color: #fff; }
 
-/* ---------- С„РѕРЅ ---------- */
+/* ---------- фон ---------- */
 .aurora { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
 .aurora .orb {
   position: absolute;
@@ -70,7 +70,7 @@ body {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
 }
 
-/* ---------- С€Р°РїРєР° ---------- */
+/* ---------- шапка ---------- */
 .topbar {
   position: relative;
   z-index: 5;
@@ -131,7 +131,7 @@ body {
 
 .topbar-actions { display: flex; align-items: center; gap: 10px; }
 
-/* ---------- РєРЅРѕРїРєРё ---------- */
+/* ---------- кнопки ---------- */
 .btn {
   appearance: none;
   border: 1px solid var(--line);
@@ -195,7 +195,7 @@ body {
 }
 .chip[aria-pressed="false"] .chip-dot { background: var(--muted-2); box-shadow: none; }
 
-/* ---------- РєР°СЂРєР°СЃ ---------- */
+/* ---------- каркас ---------- */
 .arena {
   position: relative;
   z-index: 4;
@@ -245,7 +245,7 @@ body {
 .foot-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--muted-2); opacity: .6; }
 
 
-/* ---------- РґРѕСЃРєР° ---------- */
+/* ---------- доска ---------- */
 .board-wrap {
   display: flex;
   align-items: stretch;
@@ -417,7 +417,7 @@ body {
 }
 .drag-ghost img { width: 100%; height: 100%; object-fit: contain; }
 
-/* ---------- РёРіСЂРѕРєРё ---------- */
+/* ---------- игроки ---------- */
 .player-strip {
   position: relative;
   display: flex;
@@ -529,7 +529,7 @@ body {
 }
 
 
-/* ---------- РєР°СЂС‚РѕС‡РєР° СЃС‚Р°С‚СѓСЃР° ---------- */
+/* ---------- карточка статуса ---------- */
 .status-card { padding: 16px 18px 13px; }
 .status-top { display: flex; align-items: flex-start; gap: 12px; }
 .status-icon {
@@ -589,7 +589,7 @@ body {
 }
 .meta-sep { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .6; }
 
-/* ---------- СЃРїРёСЃРѕРє С…РѕРґРѕРІ ---------- */
+/* ---------- список ходов ---------- */
 .moves-card { display: flex; flex-direction: column; padding: 15px 10px 10px; }
 .card-head {
   display: flex;
@@ -665,7 +665,7 @@ body {
 .nav-btn:disabled { opacity: .3; cursor: default; }
 .nav-live { font: 700 11px/1 var(--font-ui); letter-spacing: .08em; font-size: 11px; padding: 0 8px; }
 
-/* ---------- СѓРїСЂР°РІР»РµРЅРёРµ ---------- */
+/* ---------- управление ---------- */
 .controls { display: grid; grid-template-columns: 1.25fr 1fr 0.8fr; gap: 8px; }
 .controls .btn { padding: 11px 8px; font-size: 12px; }
 
@@ -695,7 +695,7 @@ body {
 }
 .hint-key + span { margin-right: 7px; }
 
-/* ---------- РѕРІРµСЂР»РµРё Рё РјРѕРґР°Р»РєРё ---------- */
+/* ---------- оверлеи и модалки ---------- */
 .modal {
   position: fixed;
   inset: 0;
@@ -807,7 +807,7 @@ body {
 .promo-btn:hover { border-color: var(--line-strong); background: rgba(229, 196, 140, .12); transform: translateY(-2px); }
 .promo-btn img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .4)); }
 
-/* ---------- СЂРµР·СѓР»СЊС‚Р°С‚ ---------- */
+/* ---------- результат ---------- */
 .board-overlay {
   position: absolute;
   inset: 0;
@@ -843,7 +843,7 @@ body {
 .result-actions { display: flex; gap: 8px; justify-content: center; }
 .result-actions .btn { padding: 11px 18px; }
 
-/* ---------- С‚РѕСЃС‚ ---------- */
+/* ---------- тост ---------- */
 .toast {
   position: fixed;
   left: 50%;
@@ -866,7 +866,7 @@ body {
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-/* ---------- Р°РґР°РїС‚РёРІ ---------- */
+/* ---------- адаптив ---------- */
 @media (max-width: 1020px) {
   .arena {
     grid-template-columns: 1fr;
@@ -924,3 +924,16 @@ body {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
 
+
+/* ---------- лобби ---------- */
+.lobby-create { width: 100%; justify-content: center; margin-bottom: 10px; }
+.lobby-or { text-align: center; color: var(--muted); font-size: .8rem; margin: 6px 0 10px; }
+.lobby-join { display: flex; gap: 8px; }
+.lobby-input { flex: 1; min-width: 0; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(0,0,0,.28); color: var(--text); font-family: var(--font-ui); font-size: .95rem; letter-spacing: .18em; text-transform: uppercase; outline: none; }
+.lobby-input:focus { border-color: var(--gold); }
+.lobby-note { margin: 10px 0 0; color: var(--muted-2); font-size: .72rem; line-height: 1.4; }
+.lobby-code-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 8px; }
+.lobby-code { font-family: var(--font-display); font-size: 1.7rem; font-weight: 700; letter-spacing: .22em; color: var(--gold-hi); }
+.lobby-status { color: var(--muted); font-size: .8rem; margin-bottom: 12px; }
+.lobby-card .btn { width: 100%; justify-content: center; }
+.lobby-card[id] { }

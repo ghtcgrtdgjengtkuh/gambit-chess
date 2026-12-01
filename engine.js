@@ -1,5 +1,5 @@
-﻿/* ============================================================
-   GAMBIT вЂ” chess rules engine + alpha-beta search
+/* ============================================================
+   GAMBIT — chess rules engine + alpha-beta search
    Board index 0 = a8 ... 63 = h1 (row 0 is the top row)
    ============================================================ */
 (function (root) {
