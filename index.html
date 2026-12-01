@@ -174,7 +174,7 @@
           <input class="lobby-input" id="lobbyInput" type="text" maxlength="8" placeholder="КОД" autocomplete="off" spellcheck="false" />
           <button class="btn" id="btnJoinLobby" type="button">Войти</button>
         </div>
-        <p class="lobby-note">Лобби работает в этом браузере: откройте код во второй вкладке.</p>
+        <p class="lobby-note">Создайте лобби и отправьте код другу — играть можно из любой точки мира.</p>
       </div>
       <div class="modal-actions">
         <button class="btn" id="btnCancelNew" type="button">Отмена</button>
@@ -194,6 +194,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="engine.js"></script>
   <script src="app.js"></script>
 </body>

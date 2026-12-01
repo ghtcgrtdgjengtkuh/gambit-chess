@@ -83,7 +83,7 @@
   var draft = { mode: 'ai', color: 'w', level: 2 };
   var drag = null;
   var toastTimer = null;
-  var lobby = { code: null, role: null, channel: null, ready: false };
+  var lobby = { code: null, role: null, peer: null, conn: null, ready: false };
 
   /* ---------------- звук ---------------- */
   var Sound = {
@@ -739,20 +739,25 @@
     if (el.lobbyCode) el.lobbyCode.textContent = lobby.code;
     if (el.lobbyRole) el.lobbyRole.textContent = lobby.role === 'host' ? 'Хост' : 'Гость';
     if (el.lobbyStatus) {
+      var linked = !!(lobby.conn && lobby.conn.open);
       el.lobbyStatus.textContent = lobby.role === 'host'
-        ? (lobby.ready ? 'Соперник в лобби' : 'Ожидание соперника…')
-        : (lobby.ready ? 'Подключено' : 'Подключение…');
+        ? (linked ? 'Соперник в лобби' : 'Ожидание соперника…')
+        : (linked ? 'Подключено' : 'Подключение…');
     }
   }
 
   function leaveLobby(silent) {
-    if (lobby.channel) {
+    if (lobby.conn) {
       try {
-        if (!silent) lobby.channel.postMessage({ type: 'leave' });
-        lobby.channel.close();
+        if (!silent) lobby.conn.send({ type: 'leave' });
+        lobby.conn.close();
       } catch (e) {}
     }
-    lobby.channel = null;
+    if (lobby.peer) {
+      try { lobby.peer.destroy(); } catch (e) {}
+    }
+    lobby.conn = null;
+    lobby.peer = null;
     lobby.code = null;
     lobby.role = null;
     lobby.ready = false;
@@ -760,9 +765,10 @@
   }
 
   function broadcastState() {
-    if (game.mode !== 'online' || !lobby.channel || !lobby.ready) return;
+    if (game.mode !== 'online' || !lobby.conn || !lobby.ready) return;
+    if (!lobby.conn.open) return;
     try {
-      lobby.channel.postMessage({
+      lobby.conn.send({
         type: 'state',
         snapshots: game.snapshots.slice(),
         moves: game.moves.slice()
@@ -804,28 +810,92 @@
     }
   }
 
+  var PEER_PREFIX = 'gambit-chess-v1-';
+
+  function peerIdFor(code) { return PEER_PREFIX + code; }
+
+  function makePeer(id) {
+    if (typeof Peer === 'undefined') return null;
+    try {
+      return id ? new Peer(id, { debug: 1 }) : new Peer(null, { debug: 1 });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function attachConn(conn) {
+    lobby.conn = conn;
+    conn.on('open', function () {
+      lobby.ready = true;
+      updateLobbyCard();
+      if (lobby.role === 'guest') {
+        setLobbyStatus('Подключено');
+        try { conn.send({ type: 'hello' }); } catch (e) {}
+      } else {
+        setLobbyStatus('Соперник в лобби');
+        toast('Соперник подключился к лобби');
+      }
+    });
+    conn.on('data', function (msg) { onLobbyMessage({ data: msg }); });
+    conn.on('close', function () {
+      lobby.ready = false;
+      setLobbyStatus('Соперник вышел');
+    });
+    conn.on('error', function () { setLobbyStatus('Ошибка соединения'); });
+  }
+
+  function createHostPeer(code, attempt) {
+    var peer = makePeer(peerIdFor(code));
+    if (!peer) { toast('Не удалось запустить онлайн-игру'); return; }
+    lobby.peer = peer;
+    peer.on('open', function () { setLobbyStatus('Ожидание соперника…'); });
+    peer.on('connection', function (conn) { attachConn(conn); });
+    peer.on('disconnected', function () { try { peer.reconnect(); } catch (e) {} });
+    peer.on('error', function (err) {
+      if (err && err.type === 'unavailable-id' && attempt < 3) {
+        var next = genLobbyCode();
+        lobby.code = next;
+        updateLobbyCard();
+        try { peer.destroy(); } catch (e) {}
+        createHostPeer(next, attempt + 1);
+      } else {
+        setLobbyStatus('Ошибка соединения');
+        toast('Не удалось создать лобби');
+      }
+    });
+  }
+
+  function createGuestPeer(code) {
+    var peer = makePeer(null);
+    if (!peer) { toast('Не удалось запустить онлайн-игру'); return; }
+    lobby.peer = peer;
+    peer.on('open', function () {
+      var conn = peer.connect(peerIdFor(code), { reliable: true });
+      attachConn(conn);
+    });
+    peer.on('error', function (err) {
+      if (err && err.type === 'peer-unavailable') {
+        setLobbyStatus('Лобби не найдено');
+        toast('Лобби не найдено. Проверьте код');
+      } else {
+        setLobbyStatus('Ошибка соединения');
+      }
+    });
+  }
+
   function joinLobby(code, role) {
     leaveLobby(true);
     lobby.code = code;
     lobby.role = role;
     lobby.ready = role === 'host';
-    try {
-      lobby.channel = new BroadcastChannel('gambit-lobby-' + code);
-      lobby.channel.onmessage = onLobbyMessage;
-    } catch (e) {
-      lobby.channel = null;
-    }
     startGame({ mode: 'online', color: role === 'host' ? 'w' : 'b', level: 2 });
     updateLobbyCard();
-    if (!lobby.channel) {
-      toast('Браузер не поддерживает лобби');
-      return;
-    }
     if (role === 'guest') {
       setLobbyStatus('Подключение…');
-      lobby.channel.postMessage({ type: 'hello' });
+      createGuestPeer(code);
     } else {
-      setLobbyStatus('Ожидание соперника…');
+      setLobbyStatus('Создание лобби…');
+      createHostPeer(code, 0);
       toast('Лобби ' + code + ' создано. Поделитесь кодом');
     }
   }
@@ -840,13 +910,17 @@
     joinLobby(v, 'guest');
   }
 
+  function lobbyShareLink() {
+    return window.location.origin + window.location.pathname + '?lobby=' + lobby.code;
+  }
+
   function copyLobbyCode() {
     if (!lobby.code) return;
-    var text = lobby.code;
+    var link = lobbyShareLink();
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { toast('Код лобби скопирован'); }, function () { toast('Код: ' + text); });
+      navigator.clipboard.writeText(link).then(function () { toast('Ссылка на лобби скопирована'); }, function () { toast('Код лобби: ' + lobby.code); });
     } else {
-      toast('Код: ' + text);
+      toast('Код лобби: ' + lobby.code);
     }
   }
 
@@ -1123,6 +1197,9 @@
     document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', function () { Sound.unlock(); }, true);
+    window.addEventListener('beforeunload', function () {
+      if (lobby.conn) { try { lobby.conn.send({ type: 'leave' }); } catch (e) {} }
+    });
   }
 
   /* ---------------- старт ---------------- */
